@@ -72,6 +72,9 @@ pub struct Config {
     pub presets: Vec<Preset>,
     pub active: usize,
     pub visible: bool,
+    /// Only show the crosshair while one of these programs (exe names) is the active window.
+    pub only_in_game: bool,
+    pub games: Vec<String>,
     // All hotkeys start unset.
     pub key_toggle: Option<Hotkey>,
     pub key_next: Option<Hotkey>,
@@ -84,6 +87,8 @@ impl Default for Config {
             presets: vec![Preset { name: "Default".into(), crosshair: Crosshair::default() }],
             active: 0,
             visible: true,
+            only_in_game: true,
+            games: vec!["RustClient.exe".into()],
             key_toggle: None,
             key_next: None,
             key_prev: None,

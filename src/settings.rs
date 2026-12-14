@@ -48,6 +48,7 @@ struct App {
     binding: Option<Bind>,
     preview: Option<(Crosshair, egui::TextureHandle)>,
     error: Option<String>,
+    picker: Option<Vec<(String, String)>>, // open programs, while the picker is open
 }
 
 impl Default for App {
@@ -60,6 +61,7 @@ impl Default for App {
             binding: None,
             preview: None,
             error: None,
+            picker: None,
         }
     }
 }
@@ -93,7 +95,16 @@ impl eframe::App for App {
                     }
                 });
             });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.cfg.only_in_game, "Only show while I'm in:");
+                let names = if self.cfg.games.is_empty() { "(nothing chosen)".to_string() } else { self.cfg.games.join(", ") };
+                ui.add_enabled(self.cfg.only_in_game, egui::Label::new(names).truncate());
+                if ui.add_enabled(self.cfg.only_in_game, egui::Button::new("Choose...")).clicked() {
+                    self.picker = Some(overlay::running_programs());
+                }
+            });
         });
+        self.picker_ui(ctx);
         egui::SidePanel::left("presets").resizable(false).exact_width(170.0).show(ctx, |ui| self.presets_ui(ui));
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -121,6 +132,57 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// Small window listing open programs; tick the games the crosshair should show in.
+    fn picker_ui(&mut self, ctx: &egui::Context) {
+        let Some(running) = &self.picker else { return };
+        // Chosen programs that aren't open right now stay in the list so you can untick them.
+        let mut rows: Vec<(String, String)> = self
+            .cfg
+            .games
+            .iter()
+            .filter(|g| !running.iter().any(|(e, _)| e.eq_ignore_ascii_case(g)))
+            .map(|g| (g.clone(), "not running".to_string()))
+            .collect();
+        rows.extend(running.iter().cloned());
+
+        let mut open = true;
+        let mut refresh = false;
+        egui::Window::new("Choose programs")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .show(ctx, |ui| {
+                ui.label("Tick the games the crosshair should show in. Not listed? Open the game, then Refresh.");
+                if ui.button("Refresh").clicked() {
+                    refresh = true;
+                }
+                ui.separator();
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    for (exe, title) in &rows {
+                        let games = &mut self.cfg.games;
+                        let mut on = games.iter().any(|g| g.eq_ignore_ascii_case(exe));
+                        ui.horizontal(|ui| {
+                            if ui.checkbox(&mut on, egui::RichText::new(exe).strong()).changed() {
+                                if on {
+                                    games.push(exe.clone());
+                                } else {
+                                    games.retain(|g| !g.eq_ignore_ascii_case(exe));
+                                }
+                            }
+                            ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
+                        });
+                    }
+                });
+            });
+        if refresh {
+            self.picker = Some(overlay::running_programs());
+        }
+        if !open {
+            self.picker = None;
+        }
+    }
+
     fn presets_ui(&mut self, ui: &mut egui::Ui) {
         ui.heading("Presets");
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {

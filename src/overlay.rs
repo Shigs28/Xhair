@@ -5,9 +5,9 @@ use crate::{config::Config, render};
 use std::{cell::RefCell, mem::{size_of, zeroed}, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::*,
-    System::LibraryLoader::GetModuleHandleW,
-    UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+    Graphics::{Dwm::*, Gdi::*},
+    System::{LibraryLoader::GetModuleHandleW, Threading::*},
+    UI::{Accessibility::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 
 pub const WM_RELOAD: u32 = WM_APP + 1;
@@ -85,6 +85,16 @@ pub fn run() {
             return;
         }
         tray(h, NIM_ADD);
+        // Windows calls us when the active window changes; no polling.
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            null_mut(),
+            Some(on_foreground),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        );
         reload(h);
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -145,8 +155,74 @@ unsafe fn act(h: HWND, id: usize) {
     draw(h);
 }
 
+unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if let Some(h) = find() {
+        draw(h);
+    }
+}
+
+/// File name of the program that owns the active window, e.g. "RustClient.exe".
+/// Uses the "query limited information" right only: name lookup, no access to the game's memory.
+unsafe fn exe_of(h: HWND) -> Option<String> {
+    let mut pid = 0;
+    GetWindowThreadProcessId(h, &mut pid);
+    let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if p.is_null() {
+        return None;
+    }
+    let mut buf = [0u16; 1024];
+    let mut n = buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut n);
+    CloseHandle(p);
+    let path = String::from_utf16_lossy(&buf[..n as usize]);
+    (ok != 0).then(|| path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string())
+}
+
+pub fn own_exe() -> String {
+    std::env::current_exe().ok().and_then(|p| p.file_name()?.to_str().map(String::from)).unwrap_or_default()
+}
+
+/// Programs that have a normal window open right now: (exe name, window title), one per exe, sorted.
+pub fn running_programs() -> Vec<(String, String)> {
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
+        let list = &mut *(lp as *mut Vec<(String, String)>);
+        let mut cloaked = 0u32; // hidden store/UWP windows still report as visible
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as _, 4);
+        let normal = IsWindowVisible(h) != 0
+            && cloaked == 0
+            && GetWindow(h, GW_OWNER).is_null()
+            && GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0;
+        let mut buf = [0u16; 256];
+        let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
+        if normal && n > 0 {
+            if let Some(exe) = exe_of(h) {
+                if !list.iter().any(|(e, _)| e.eq_ignore_ascii_case(&exe)) {
+                    list.push((exe, String::from_utf16_lossy(&buf[..n as usize])));
+                }
+            }
+        }
+        1
+    }
+    let mut list: Vec<(String, String)> = Vec::new();
+    unsafe { EnumWindows(Some(each), &mut list as *mut _ as LPARAM) };
+    let own = own_exe();
+    list.retain(|(e, _)| !e.eq_ignore_ascii_case(&own));
+    list.sort_by_key(|(e, _)| e.to_lowercase());
+    list
+}
+
+/// Should the crosshair show with program `name` active? Xhair's own settings window counts too,
+/// so you can see your edits live.
+fn focus_ok(name: &str, games: &[String], own: &str) -> bool {
+    games.iter().any(|g| name.eq_ignore_ascii_case(g.trim())) || name.eq_ignore_ascii_case(own)
+}
+
 unsafe fn draw(h: HWND) {
-    let (visible, ch) = CFG.with_borrow(|c| (c.visible, c.current().clone()));
+    let (mut visible, only, games, ch) =
+        CFG.with_borrow(|c| (c.visible, c.only_in_game, c.games.clone(), c.current().clone()));
+    if visible && only {
+        visible = exe_of(GetForegroundWindow()).is_some_and(|fg| focus_ok(&fg, &games, &own_exe()));
+    }
     if !visible {
         ShowWindow(h, SW_HIDE);
         return;
@@ -224,5 +300,28 @@ unsafe fn tray_menu(h: HWND) {
             DestroyWindow(h);
         }
         id => act(h, id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{focus_ok, running_programs};
+
+    #[test]
+    fn matches_chosen_games_or_xhair_only() {
+        let games = vec!["RustClient.exe".to_string(), " cs2.EXE ".to_string()];
+        assert!(focus_ok("RustClient.exe", &games, "xhair.exe"));
+        assert!(focus_ok("rustclient.exe", &games, "xhair.exe"));
+        assert!(focus_ok("cs2.exe", &games, "xhair.exe"));
+        assert!(focus_ok("xhair.exe", &games, "xhair.exe"));
+        assert!(!focus_ok("chrome.exe", &games, "xhair.exe"));
+        assert!(!focus_ok("explorer.exe", &[], "xhair.exe"));
+    }
+
+    #[test]
+    fn lists_open_programs() {
+        let list = running_programs();
+        eprintln!("{list:#?}");
+        assert!(list.iter().all(|(exe, title)| exe.to_lowercase().ends_with(".exe") && !title.is_empty()));
     }
 }
