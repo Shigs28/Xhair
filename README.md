@@ -1,6 +1,6 @@
 # Xhair
 
-A tiny crosshair overlay for Windows, made for the game Rust (works with any game).
+A tiny crosshair overlay for Windows.
 
 - Click-through, always on top, never steals focus from the game.
 - Redraws only when you change something: ~0% CPU while you play.
