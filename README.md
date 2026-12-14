@@ -11,7 +11,13 @@ A tiny crosshair overlay for Windows, made for the game Rust (works with any gam
 
 ## Use
 
-1. Download `xhair.exe` from the [Releases](../../releases) page and run it.
+1. Download `xhair-setup-<version>.exe` from the [Releases](../../releases) page and run it. It installs
+   for your user only (no admin needed), adds Xhair to the Start Menu and to Settings > Installed apps
+   (uninstall from there), and can start Xhair with Windows. Prefer no install? Grab the plain
+   `xhair.exe` instead; it runs from anywhere.
+
+   Windows may say "Windows protected your PC" because the installer isn't code-signed:
+   click **More info**, then **Run anyway**.
 2. The settings window opens. Changes show live on the real crosshair and save automatically.
 3. Close or minimize the settings window and Xhair goes to the tray (hidden icons, next to the clock);
    the crosshair stays. Click the tray icon to reopen settings, right-click it for Show / hide or Exit.
@@ -28,7 +34,14 @@ Needs [Rust](https://rustup.rs).
 cargo build --release
 ```
 
-The exe is `target/release/xhair.exe`.
+The exe is `target/release/xhair.exe`. To build the installer too, install
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
+
+```
+ISCC.exe /DAppVersion=0.1.1 xhair.iss
+```
+
+It lands in `target/installer/`.
 
 ## Release
 

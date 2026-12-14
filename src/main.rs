@@ -13,7 +13,10 @@ fn main() {
     } else if overlay::find().is_some() {
         overlay::open_settings(); // already running: just bring up the UI
     } else {
-        overlay::open_settings();
+        // --tray: start quietly (used by the "start with Windows" shortcut)
+        if !std::env::args().any(|a| a == "--tray") {
+            overlay::open_settings();
+        }
         overlay::run();
     }
 }

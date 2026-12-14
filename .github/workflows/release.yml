@@ -1,4 +1,4 @@
-# Push a tag like v1.0.0 and this builds the .exe and attaches it to a GitHub Release.
+# Push a tag like v1.0.0 and this builds the installer + the .exe and attaches them to a GitHub Release.
 name: Release
 
 on:
@@ -15,6 +15,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --release
       - run: cargo build --release
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" xhair.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: softprops/action-gh-release@v2
         with:
-          files: target/release/xhair.exe
+          files: |
+            target/installer/xhair-setup-*.exe
+            target/release/xhair.exe
