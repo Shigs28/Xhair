@@ -1,4 +1,4 @@
-# Push a tag like v1.0.0 and this builds the installer + the .exe and attaches them to a GitHub Release.
+# Push a tag like v1.0.0 and this builds the installer + a portable .exe and attaches them to a GitHub Release.
 name: Release
 
 on:
@@ -15,15 +15,22 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --release
       - run: cargo build --release
-      - name: Build installer
+      - name: Build installer and portable exe
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
           $version = "${{ github.ref_name }}".TrimStart("v")
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" xhair.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/release/xhair.exe "target/release/xhair-portable-$version.exe"
       - uses: softprops/action-gh-release@v2
         with:
+          body: |
+            **Downloads**
+            - `xhair-setup-*.exe` (Installer, recommended): adds Xhair to the Start Menu and to Settings > Installed apps, with an uninstaller.
+            - `xhair-portable-*.exe` (Portable): no install, just run it from any folder.
+
+            Windows may show "Windows protected your PC" because the files aren't code-signed: click **More info**, then **Run anyway**.
           files: |
             target/installer/xhair-setup-*.exe
-            target/release/xhair.exe
+            target/release/xhair-portable-*.exe

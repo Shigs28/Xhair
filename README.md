@@ -13,8 +13,8 @@ A tiny crosshair overlay for Windows, made for the game Rust (works with any gam
 
 1. Download `xhair-setup-<version>.exe` from the [Releases](../../releases) page and run it. It installs
    for your user only (no admin needed), adds Xhair to the Start Menu and to Settings > Installed apps
-   (uninstall from there), and can start Xhair with Windows. Prefer no install? Grab the plain
-   `xhair.exe` instead; it runs from anywhere.
+   (uninstall from there), and can start Xhair with Windows. Prefer no install? Grab
+   `xhair-portable-<version>.exe` (Portable) instead; it runs from any folder.
 
    Windows may say "Windows protected your PC" because the installer isn't code-signed:
    click **More info**, then **Run anyway**.
